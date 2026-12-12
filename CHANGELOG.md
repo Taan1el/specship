@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+## [1.1.1] - 2026-12-12
+
+### Fixed
+
+- Creating a spec while the API cannot be reached now keeps the New spec dialog open with the filled-in fields and a message to try again. Before, the spec appeared in the list but was only held in memory and disappeared on reload.
+- Moving a spec while the API cannot be reached now keeps its saved status and shows a message to try again. Before, the new status was shown but never saved, so a reload moved the spec back.
+
 ## [1.1.0] - 2026-11-17
 
 ### Added
@@ -16,16 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A print layout for the open spec, so it can be saved as a PDF from the browser.
 - A Content-Security-Policy with no external hosts, a web app manifest, and an offline service worker that loads the newest page when online, falls back to the cached page offline, and shows "A new version is ready." with a Reload button instead of reloading by itself.
 - An always-visible line that specs stay in this browser, a quiet backup reminder after changes, and one sentence on what the tool is not.
-
-### Fixed
-
-- Saved sample data is checked when the page loads instead of being trusted. Entries that fail are left out with a notice, and specs saved by version 1.0.0 are kept.
-- Download links stay valid for ten seconds instead of being revoked at once.
-
-## [Unreleased]
-
-### Added
-
 - The New spec dialog shows a live character count under each text field, and screen readers hear the remaining space once 20 or fewer characters are left.
 - Added a test that checks every sideways scrolling container is a labelled, keyboard-focusable region in the spec list, document view and New spec dialog.
 - Added automated accessibility checks to the test suite for the spec list with the document view and for the New spec dialog, using axe with the WCAG 2 A and AA rules. Color contrast is checked outside jsdom.
@@ -48,8 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
-- Creating a spec while the API cannot be reached now keeps the New spec dialog open with the filled-in fields and a message to try again. Before, the spec appeared in the list but was only held in memory and disappeared on reload.
-- Moving a spec while the API cannot be reached now keeps its saved status and shows a message to try again. Before, the new status was shown but never saved, so a reload moved the spec back.
+- Saved sample data is checked when the page loads instead of being trusted. Entries that fail are left out with a notice, and specs saved by version 1.0.0 are kept.
+- Download links stay valid for ten seconds instead of being revoked at once.
 
 ## [1.0.0] - 2026-09-13
 
