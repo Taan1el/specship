@@ -12,6 +12,7 @@ import {
   WorkspaceConflictError,
   type WorkspaceMode,
 } from './workspace'
+import { persistenceMessage, requestPersistence, resetPersistenceRequest } from './persistence'
 
 export type { WorkspaceMode } from './workspace'
 
@@ -43,9 +44,11 @@ export type WorkspaceState = {
   notice: string
   /** Goes up whenever the visible specs change for a reason other than this tab's own save. */
   syncTick: number
+  /** Whether the browser agreed to keep the workspace, filled in after the first save. */
+  persistence: string
 }
 
-let state: WorkspaceState = { ready: false, mode: 'sample', specs: [], unbacked: false, problem: null, notice: '', syncTick: 0 }
+let state: WorkspaceState = { ready: false, mode: 'sample', specs: [], unbacked: false, problem: null, notice: '', syncTick: 0, persistence: '' }
 let revision = 0
 let ready: Promise<void> | undefined
 let stopListening: (() => void) | undefined
@@ -151,6 +154,18 @@ function toStored(specs: ProductSpec[], unbacked: boolean): StoredWorkspace {
   return { version: 1, specs, unbacked }
 }
 
+/**
+ * Turns a refused write into words a person can act on. The change stays in the
+ * form or dialog that made it, so nothing typed is lost.
+ */
+export function explainWriteFailure(error: unknown): Error {
+  const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
+  if (name === 'QuotaExceededError') {
+    return new Error('This browser is out of storage space, so the change was not saved. Download a backup (.zip), free some space, then try again.')
+  }
+  return new Error('This browser refused to save the change, so it was not saved. Download a backup (.zip) to keep a copy of your specs, then try again.')
+}
+
 async function conflictFallback(error: unknown): Promise<never> {
   if (error instanceof WorkspaceConflictError) {
     try {
@@ -158,8 +173,17 @@ async function conflictFallback(error: unknown): Promise<never> {
     } catch {
       // The error below is the one to show.
     }
+    throw error
   }
-  throw error
+  throw explainWriteFailure(error)
+}
+
+/** After the first save, asks the browser once to keep the data and shows its answer. */
+function askToKeepData(): void {
+  void requestPersistence().then((status) => {
+    const message = persistenceMessage(status)
+    if (state.persistence !== message) publish({ persistence: message })
+  })
 }
 
 /**
@@ -181,6 +205,7 @@ export async function mutateWorkspace<T>(change: (store: LocalSpecStore) => Prom
     return conflictFallback(error)
   }
   publish({ specs: next, unbacked: true })
+  askToKeepData()
   return result
 }
 
@@ -209,5 +234,6 @@ export function resetWorkspaceForTests(): void {
   stopListening = undefined
   ready = undefined
   revision = 0
-  state = { ready: false, mode: 'sample', specs: [], unbacked: false, problem: null, notice: '', syncTick: 0 }
+  resetPersistenceRequest()
+  state = { ready: false, mode: 'sample', specs: [], unbacked: false, problem: null, notice: '', syncTick: 0, persistence: '' }
 }

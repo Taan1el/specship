@@ -9,6 +9,8 @@ type LocalBarProps = {
   /** True when Your workspace has changes that were not written to a file yet. */
   unbacked: boolean
   notice: string
+  /** Whether the browser agreed to keep Your workspace, once it has been asked. */
+  persistence?: string
   /** The result of the last import or other action, announced politely. */
   status: string
   onModeChange: (mode: WorkspaceMode) => void
@@ -30,6 +32,7 @@ export function LocalBar({
   problem,
   unbacked,
   notice,
+  persistence = '',
   status,
   onModeChange,
   onImport,
@@ -101,6 +104,8 @@ export function LocalBar({
             </button>
           </p>
         )}
+
+        {mode === 'workspace' && persistence && !problem && <p className="local-message">{persistence}</p>}
 
         {showBackup && (
           <p className="local-message">

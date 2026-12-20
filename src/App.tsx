@@ -416,6 +416,7 @@ function App() {
             setImportOpen(true)
           }}
           onModeChange={(mode) => void changeMode(mode)}
+          persistence={local.persistence}
           problem={local.problem}
           specCount={specs.length}
           status={status}

@@ -173,3 +173,56 @@ describe('browser storage that is not available', () => {
     workspace.resetWorkspaceForTests()
   })
 })
+
+describe('keeping the workspace', () => {
+  it('asks the browser once to keep the data after the first save and shows its answer', async () => {
+    const persist = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('navigator', { storage: { persist } })
+    const workspace = await load()
+    await workspace.chooseWorkspaceMode('workspace')
+    expect(workspace.workspaceState().persistence).toBe('')
+
+    await workspace.mutateWorkspace((store) => store.create(input))
+    await workspace.mutateWorkspace((store) => store.create({ ...input, title: 'Second spec' }))
+    await vi.waitFor(() => expect(workspace.workspaceState().persistence).toBe('This browser will keep your specs unless you clear its site data.'))
+    expect(persist).toHaveBeenCalledTimes(1)
+    workspace.resetWorkspaceForTests()
+    vi.unstubAllGlobals()
+  })
+
+  it('says to download a backup when the browser may remove the data', async () => {
+    vi.stubGlobal('navigator', { storage: { persist: vi.fn().mockResolvedValue(false) } })
+    const workspace = await load()
+    await workspace.chooseWorkspaceMode('workspace')
+    await workspace.mutateWorkspace((store) => store.create(input))
+    await vi.waitFor(() => expect(workspace.workspaceState().persistence).toContain('Download a backup'))
+    workspace.resetWorkspaceForTests()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('a browser that refuses a write', () => {
+  it('explains a full store in plain words and keeps the specs that were shown', async () => {
+    vi.doMock('./workspace', async (original) => ({
+      ...(await original<typeof import('./workspace')>()),
+      saveWorkspace: vi.fn().mockRejectedValue(new DOMException('The quota has been exceeded.', 'QuotaExceededError')),
+    }))
+    const workspace = await load()
+    await workspace.chooseWorkspaceMode('workspace')
+    const before = workspace.workspaceState().specs
+
+    await expect(workspace.mutateWorkspace((store) => store.create(input))).rejects.toThrow(
+      'This browser is out of storage space, so the change was not saved. Download a backup (.zip), free some space, then try again.',
+    )
+    expect(workspace.workspaceState().specs).toBe(before)
+    expect(workspace.workspaceState().persistence).toBe('')
+    workspace.resetWorkspaceForTests()
+    vi.doUnmock('./workspace')
+  })
+
+  it('explains any other refused write', async () => {
+    const { explainWriteFailure } = await load()
+    expect(explainWriteFailure(new DOMException('aborted', 'AbortError')).message).toContain('refused to save the change')
+    expect(explainWriteFailure('odd value').message).toContain('Download a backup (.zip)')
+  })
+})
