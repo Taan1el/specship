@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The Docker image is a multi-stage build with production packages only, started with `node` directly so it receives SIGTERM.
 - When the browser refuses to save a change in Your workspace, the message says whether storage is full and asks for a backup download, instead of showing the browser's own error text.
 - `docker compose up` starts the API once PostgreSQL reports healthy.
+- The New spec dialog names only the fields that are still empty (for example "Add an owner and a requirement.") instead of listing all four.
 
 ### Security
 
