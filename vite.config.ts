@@ -39,6 +39,9 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       exclude: ['dist/**', 'dist-server/**', 'node_modules/**'],
       setupFiles: './src/test/setup.ts',
+      // The dashboard tests type whole specs and run axe scans; under a full
+      // parallel run on a busy machine some take longer than the 5 s default.
+      testTimeout: 15000,
     },
   }
 })
