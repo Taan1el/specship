@@ -192,7 +192,14 @@ function App() {
     }
 
     if (!input.title || !input.owner || !input.requirement || input.acceptanceCriteria.length === 0) {
-      setFormError('Fill in a title, owner, requirement, and at least one acceptance criterion.')
+      const missing = [
+        !input.title && 'a title',
+        !input.owner && 'an owner',
+        !input.requirement && 'a requirement',
+        input.acceptanceCriteria.length === 0 && 'at least one acceptance criterion',
+      ].filter(Boolean)
+      const list = missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]
+      setFormError(`Add ${list}.`)
       setFocusFormError(false)
       const field = !input.title ? 'title' : !input.owner ? 'owner' : !input.requirement ? 'requirement' : 'criterion'
       setErrorField(field)

@@ -251,6 +251,24 @@ describe('SpecShip dashboard', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/specs', expect.objectContaining({ method: 'POST' }))
   })
 
+  it('names only the fields that are still missing and keeps what was typed', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'New spec' }))
+    await user.click(screen.getByRole('button', { name: 'Create spec' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Add a title, an owner, a requirement and at least one acceptance criterion.',
+    )
+    await user.type(screen.getByLabelText('Title'), 'Release notes')
+    await user.type(screen.getByLabelText('Owner'), 'Platform')
+    await user.type(screen.getByLabelText('Requirement'), 'Managers need a short summary before publishing.')
+    await user.click(screen.getByRole('button', { name: 'Create spec' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Add at least one acceptance criterion.')
+    expect(screen.getByLabelText('Acceptance criterion')).toHaveFocus()
+    expect(screen.getByLabelText('Title')).toHaveValue('Release notes')
+    expect(screen.getByLabelText('Owner')).toHaveValue('Platform')
+  })
+
   it('focuses the error when the API rejection has no field issue', async () => {
     const user = userEvent.setup()
     render(<App />)
