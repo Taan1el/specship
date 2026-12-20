@@ -12,16 +12,23 @@ SpecShip is a small full-stack TypeScript product-spec tracker. The app keeps pr
 
 ## API
 
-- `GET /api/health` reports service health.
+- `GET /livez` and `GET /readyz` are the liveness and readiness probes; `GET /api/health` is kept for older checks.
 - `GET /api/specs` lists product specs.
+- `GET /api/specs/:id` returns one spec with a strong `ETag`.
 - `POST /api/specs` creates a backlog spec from validated input.
-- `PATCH /api/specs/:id/status` moves a spec through delivery statuses.
+- `PATCH /api/specs/:id/status` moves a spec through delivery statuses. An optional `If-Match` makes the change conditional (`412` when the spec changed).
+
+Middleware order: request id and logging, security headers, probes, then for
+`/api`: `no-store`, a per-address rate limit (reads and writes counted
+separately), the JSON-only check and the 64 kB body parser. Settings come from
+`server/config.ts`, which refuses bad values at start.
 
 ### Error responses
 
-Every error response contains a stable `code` and a readable `error` string.
-Clients should branch on `code` rather than message text. Successful responses
-keep their existing shape.
+Every error response is `application/problem+json` with `type`, `title`,
+`status`, `detail` and `instance`, and keeps a stable `code` and a readable
+`error` string. Clients should branch on `code` rather than message text.
+Successful responses keep their existing shape.
 
 | HTTP status | Code | Meaning |
 | --- | --- | --- |
@@ -29,18 +36,22 @@ keep their existing shape.
 | 400 | `INVALID_JSON` | The request body could not be parsed as JSON. |
 | 404 | `SPEC_NOT_FOUND` | The requested spec does not exist. |
 | 404 | `NOT_FOUND` | The requested route does not exist. |
-| 413 | `PAYLOAD_TOO_LARGE` | The JSON body exceeded the default 100 KB parser limit. |
+| 412 | `SPEC_CHANGED` | `If-Match` named an older version of the spec. |
+| 413 | `PAYLOAD_TOO_LARGE` | The JSON body exceeded the 64 kB limit. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | The body was not sent as JSON. |
 | 415 | `UNSUPPORTED_ENCODING` | The request uses an unsupported charset or content encoding. |
+| 429 | `RATE_LIMITED` | Too many requests from one address; `Retry-After` gives the wait in seconds. |
 | 500 | `INTERNAL_ERROR` | An unexpected server or storage failure prevented the operation. |
 
 Validation issue paths are arrays, for example `["acceptanceCriteria", 0]`.
 Invalid writes are rejected before storage is called. Unexpected failures return
 a generic message; internal exception messages and stack traces are never sent
-to the client. Request logging remains a separate future improvement.
+to the client; the server logs them as JSON with the request id.
 
 The `src/services/api.ts` client on the frontend turns any non-2xx response
-into an `ApiError` carrying the same `code` and `issues`, so the UI can show
-the real reason a request failed instead of guessing from the status code.
+into an `ApiError` carrying the same `code` and `issues`, with the problem's
+`detail` as its message when there is one, so the UI can show the real reason
+a request failed and what to do instead of guessing from the status code.
 
 ## Local-first browser build
 
@@ -92,6 +103,5 @@ this build. The Express server keeps the smaller `SpecStore`.
 
 ## Possible next steps
 
-Authentication, real SQL migrations, structured request logging, and
-deploy previews would be the next additions if this moved beyond a
-single-team tool.
+Authentication and deploy previews would be the next additions if this
+moved beyond a single-team tool.

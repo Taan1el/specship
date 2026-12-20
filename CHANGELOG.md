@@ -5,6 +5,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- `GET /livez` (the process is up) and `GET /readyz` (the store answers; 503 while shutting down) next to `/api/health`. The Docker image checks `/livez`.
+- `GET /api/specs/:id` returns one spec. Spec responses carry a strong `ETag`, and `PATCH /api/specs/:id/status` honors an optional `If-Match`, answering 412 when someone changed the spec in between.
+- Per-address rate limits on `/api`: `RATE_LIMIT_READ_RPM` (600 a minute) for reads and `RATE_LIMIT_WRITE_RPM` (60 a minute) for changes. Over the limit the API answers 429 with `Retry-After`.
+- JSON logs on stdout with a request id per request (`X-Request-Id` is kept when valid, otherwise generated, and echoed). `LOG_LEVEL` sets the level. Authorization and cookie headers and database passwords are never logged.
+- `TRUST_PROXY` (a hop count, default 0) decides how many `X-Forwarded-For` entries are believed.
+- On SIGTERM or SIGINT the server stops reporting ready, lets open requests finish for up to `SHUTDOWN_TIMEOUT_MS`, and closes the PostgreSQL pool.
+- The PostgreSQL schema is versioned in a `specship_schema` table, applied once per process under an advisory lock; a database from 1.1 is picked up as it is.
+- In Your workspace, the first save asks the browser to keep the data and the files bar says whether it agreed.
+- CI runs the API against a real PostgreSQL service, checks a conditional change and a restart, and checks the container's health check and a clean stop.
+
+### Changed
+
+- Error responses are `application/problem+json` with `type`, `title`, `status`, `detail` and `instance`, and keep the `code`, `error` and `issues` fields. The dashboard shows the `detail`, which says what to do next.
+- Request bodies are limited to 64 kB (was 100 kB). A body that is not JSON gets 415. Unknown body fields and query parameters get 400 instead of being ignored, and spec ids are checked before the store is asked.
+- Security headers on every API response (HSTS, `nosniff`, a deny-all Content-Security-Policy, `Referrer-Policy`, `Permissions-Policy`), `Cache-Control: no-store` on `/api`, and no `X-Powered-By`.
+- The Docker image is a multi-stage build with production packages only, started with `node` directly so it receives SIGTERM.
+- When the browser refuses to save a change in Your workspace, the message says whether storage is full and asks for a backup download, instead of showing the browser's own error text.
+- `docker compose up` starts the API once PostgreSQL reports healthy.
+
+### Security
+
+- Updated body-parser, proxy-addr, qs and zod to releases with security fixes.
+
 ## [1.1.1] - 2026-12-12
 
 ### Fixed

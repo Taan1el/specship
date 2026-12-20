@@ -138,6 +138,11 @@ All variables are optional. See [.env.example](.env.example).
 | --- | --- | --- | --- |
 | `PORT` | `npm run dev:api`, `npm run start:api` | `4175` | Port the Express API listens on. |
 | `DATABASE_URL` | `npm run dev:api`, `npm run start:api` | unset | PostgreSQL connection string. Without it, the API uses an in-memory store. |
+| `LOG_LEVEL` | API | `info` (`silent` under tests) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. |
+| `TRUST_PROXY` | API | `0` | How many reverse proxies sit in front of the API. Only that many `X-Forwarded-For` entries are believed when the rate limits pick the client address. A hop count; `true` is refused. |
+| `RATE_LIMIT_READ_RPM` | API | `600` | GET requests per minute per client address on `/api`. |
+| `RATE_LIMIT_WRITE_RPM` | API | `60` | POST and PATCH requests per minute per client address on `/api`. |
+| `SHUTDOWN_TIMEOUT_MS` | API | `10000` | How long open requests may run after SIGTERM or SIGINT before the server exits anyway. |
 | `VITE_API_TARGET` | `npm run dev` | `http://127.0.0.1:4175` | Where the Vite dev server proxies `/api` requests. Dev only. |
 | `VITE_DEMO_MODE` | `npm run build:pages` | `true` (set in `.env.pages`) | Switches the frontend to the in-browser demo client instead of the real API. |
 
@@ -206,10 +211,30 @@ A `ProductSpec` looks like this:
 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
+| GET | `/livez` | - | `200` `{ "ok": true }` while the process runs. Touches nothing else. |
+| GET | `/readyz` | - | `200` `{ "ok": true }` when the store answers; `503` while shutting down or when PostgreSQL cannot be reached. |
 | GET | `/api/health` | - | `200` `{ "ok": true }` |
 | GET | `/api/specs` | - | `200` `ProductSpec[]` |
-| POST | `/api/specs` | `{ title, owner, priority, requirement, acceptanceCriteria }` | `201` created `ProductSpec` (starts in `Backlog`) |
-| PATCH | `/api/specs/:id/status` | `{ status }` | `200` updated `ProductSpec` |
+| GET | `/api/specs/:id` | - | `200` `ProductSpec` with an `ETag` header |
+| POST | `/api/specs` | `{ title, owner, priority, requirement, acceptanceCriteria }` | `201` created `ProductSpec` (starts in `Backlog`), with `Location` and `ETag` |
+| PATCH | `/api/specs/:id/status` | `{ status }` | `200` updated `ProductSpec` with its new `ETag` |
+
+`PATCH /api/specs/:id/status` takes an optional `If-Match` header. With the
+`ETag` from an earlier read, the change is applied only if nobody changed the
+spec since; otherwise the answer is `412` and nothing is written. Without the
+header the change is applied as before.
+
+Bodies must be JSON (`Content-Type: application/json`) and at most 64 kB.
+Each route takes exactly the fields listed: an unknown body field or query
+parameter is a `400`, not silently dropped. Spec ids are letters, digits, dot,
+dash or underscore, up to 100 characters.
+
+Every response carries security headers (HSTS, `nosniff`, a deny-all
+Content-Security-Policy, `Referrer-Policy`, `Permissions-Policy`, no
+`X-Powered-By`) and an `X-Request-Id` (a valid incoming one is kept). `/api`
+responses are sent with `Cache-Control: no-store`. CORS is not enabled: the
+dashboard calls the API from the same origin (the Vite dev server proxies
+`/api`).
 
 Validation, on `POST /api/specs`: `title` 3–200 characters, `owner` 2–100
 characters, `priority` one of `Low`/`Medium`/`High`, `requirement` 10–5000
@@ -218,9 +243,12 @@ characters each. Surrounding whitespace is trimmed before length checks.
 
 ### Errors
 
-Every error response is JSON with a stable `code` and a readable `error`
-string; branch on `code`, not on the message text. Validation errors also
-include field-level `issues` (for example `{ "path": ["title"], "message": "..." }`).
+Every error response is `application/problem+json` (RFC 9457) with `type`,
+`title`, `status`, `detail` (what went wrong and what to do) and
+`instance` (the request id). It also keeps the stable `code` and short
+`error` string that earlier versions sent; branch on `code`, not on the
+message text. Validation errors also include field-level `issues` (for
+example `{ "path": ["title"], "message": "..." }`).
 
 | HTTP status | Code | Meaning |
 | --- | --- | --- |
@@ -228,9 +256,30 @@ include field-level `issues` (for example `{ "path": ["title"], "message": "..."
 | 400 | `INVALID_JSON` | The request body could not be parsed as JSON. |
 | 404 | `SPEC_NOT_FOUND` | The requested spec does not exist. |
 | 404 | `NOT_FOUND` | The requested route does not exist. |
-| 413 | `PAYLOAD_TOO_LARGE` | The JSON body exceeded the 100 KB parser limit. |
+| 412 | `SPEC_CHANGED` | `If-Match` named an older version of the spec. Read it again, then repeat the change. |
+| 413 | `PAYLOAD_TOO_LARGE` | The JSON body exceeded the 64 kB limit. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | The body was sent as something other than JSON. |
 | 415 | `UNSUPPORTED_ENCODING` | The request uses an unsupported charset or content encoding. |
-| 500 | `INTERNAL_ERROR` | An unexpected server or storage failure. No internal details are sent to the client. |
+| 429 | `RATE_LIMITED` | Too many requests from one address. `Retry-After` says how many seconds to wait. |
+| 500 | `INTERNAL_ERROR` | An unexpected server or storage failure. No internal details are sent to the client; the server log has them. |
+| 503 | `SHUTTING_DOWN`, `STORE_UNAVAILABLE` | Only from `/readyz`. |
+
+### Logs
+
+The API writes one JSON line per request to stdout (method, path without the
+query string, status, duration, client address and request id), plus lines
+for startup, shutdown, created specs, status changes and failures with their
+stack. Authorization and cookie headers, and the password in a PostgreSQL URL,
+are replaced with `[redacted]`. Probe requests are not logged.
+
+### Storage
+
+With `DATABASE_URL` set, the API keeps one connection pool, applies numbered
+schema changes once (the applied count is stored in `specship_schema`, and
+two servers starting together take turns under an advisory lock), seeds the
+sample specs into an empty table, and closes the pool on shutdown. A database
+from 1.1 is picked up as it is. A schema newer than the server stops it with a
+message instead of guessing.
 
 Full details in [docs/architecture.md](docs/architecture.md#error-responses).
 
@@ -247,6 +296,11 @@ Tests, by area:
 - `server/app.test.ts`: every API route, validation, and error path
   (malformed JSON, oversized body, unsupported encoding, not found, storage
   failures), with `supertest`.
+- `server/hardening.test.ts`: security headers, 415 and unknown fields,
+  rate limits and proxy hops, ETag and `If-Match`, the probes, JSON logs and
+  redaction, settings, shutdown, and the PostgreSQL store's migrations and
+  parameters against a stand-in pool. CI also runs the API against a real
+  PostgreSQL service and restarts it.
 - `src/services/api.test.ts` and `src/services/demoApi.test.ts`: the real
   and demo API clients, including validation errors and persistence.
 - `src/App.test.tsx`: filtering, moving a spec, creating a spec, and the
@@ -270,8 +324,13 @@ Tests, by area:
 ## Deployment
 
 **Docker.** `docker compose up --build` runs the API with PostgreSQL on port
-4175. CI builds the image (`docker build`) on every push so a broken
-Dockerfile fails the build.
+4175; the API waits until PostgreSQL reports healthy. The image is a
+multi-stage build with production packages only, runs as the unprivileged
+`node` user, and has a `HEALTHCHECK` on `/livez`. Point an orchestrator's
+readiness check at `/readyz`. `docker stop` sends SIGTERM: the server stops
+reporting ready, finishes open requests and closes the pool. CI builds and
+runs the image on every push, checks the probes and headers, waits for the
+health check and checks a clean stop.
 
 **GitHub Pages.** `npm run build:pages` builds the static demo into `dist/`.
 `.github/workflows/pages.yml` runs it on every push to `master`; the deploy
@@ -289,15 +348,11 @@ is made public.
 - There is no authentication. Anyone who can reach the API can read and
   write every spec. Do not deploy this with real secrets or sensitive
   requirement text.
-- The PostgreSQL store creates its table with `create table if not exists`
-  on first use; there are no versioned migrations yet.
-- Request logging is minimal (a single startup line); there is no
-  structured request/response logging yet.
+- Rate limits are counted per server process. Several API instances behind a
+  load balancer each keep their own count.
 
 ## Roadmap
 
-- Versioned SQL migrations instead of create-if-missing.
-- Structured request logging.
 - Authentication, so specs are not writable by anyone with the URL.
 - Support more than one acceptance criterion in the create form (the API
   already accepts a list; the form only collects one today).

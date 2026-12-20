@@ -49,4 +49,5 @@ npm run build:pages
   reset.
 - PostgreSQL support is included behind the same store interface for
   container-backed runs.
-- SQL migrations are still a planned improvement.
+- The PostgreSQL schema is versioned in a `specship_schema` table, and each
+  change is applied once.
