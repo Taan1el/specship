@@ -104,8 +104,8 @@ describe('SpecShip API', () => {
       .send('{"private-note":')
 
     expect(response.status).toBe(400)
-    expect(response.type).toBe('application/json')
-    expect(response.body).toEqual({ code: 'INVALID_JSON', error: 'Malformed JSON body' })
+    expect(response.type).toBe('application/problem+json')
+    expect(response.body).toMatchObject({ code: 'INVALID_JSON', error: 'Malformed JSON body' })
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -117,7 +117,7 @@ describe('SpecShip API', () => {
       .send({ ...validInput, requirement: 'x'.repeat(110 * 1024) })
 
     expect(response.status).toBe(413)
-    expect(response.body).toEqual({ code: 'PAYLOAD_TOO_LARGE', error: 'Request body is too large' })
+    expect(response.body).toMatchObject({ code: 'PAYLOAD_TOO_LARGE', error: 'Request body is too large' })
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -128,7 +128,7 @@ describe('SpecShip API', () => {
       .send(validInput)
 
     expect(response.status).toBe(415)
-    expect(response.body).toEqual({ code: 'UNSUPPORTED_ENCODING', error: 'Unsupported request encoding' })
+    expect(response.body).toMatchObject({ code: 'UNSUPPORTED_ENCODING', error: 'Unsupported request encoding' })
   })
 
   it('distinguishes a missing spec from an unknown route', async () => {
@@ -139,9 +139,9 @@ describe('SpecShip API', () => {
     const missingRoute = await request(app).get('/api/missing')
 
     expect(missingSpec.status).toBe(404)
-    expect(missingSpec.body).toEqual({ code: 'SPEC_NOT_FOUND', error: 'Spec not found' })
+    expect(missingSpec.body).toMatchObject({ code: 'SPEC_NOT_FOUND', error: 'Spec not found' })
     expect(missingRoute.status).toBe(404)
-    expect(missingRoute.body).toEqual({ code: 'NOT_FOUND', error: 'Route not found' })
+    expect(missingRoute.body).toMatchObject({ code: 'NOT_FOUND', error: 'Route not found' })
   })
 
   it.each(['list', 'create', 'updateStatus'] as const)(
@@ -157,7 +157,7 @@ describe('SpecShip API', () => {
           : await request(app).patch('/api/specs/spec-release-checklist/status').send({ status: 'Review' })
 
       expect(response.status).toBe(500)
-      expect(response.body).toEqual({ code: 'INTERNAL_ERROR', error: 'Unable to complete request' })
+      expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR', error: 'Unable to complete request' })
     },
   )
 
@@ -167,7 +167,7 @@ describe('SpecShip API', () => {
     const response = await request(createApp(store)).get('/api/specs')
 
     expect(response.status).toBe(500)
-    expect(response.body).toEqual({ code: 'INTERNAL_ERROR', error: 'Unable to complete request' })
+    expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR', error: 'Unable to complete request' })
   })
 
   it('reports health', async () => {
