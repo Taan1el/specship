@@ -39,12 +39,102 @@ jobs:
           docker run -d --name specship -p 127.0.0.1:4175:4175 specship:ci
           ok=0
           for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:4175/api/health -o health.json; then ok=1; break; fi
+            if curl -fsS http://127.0.0.1:4175/livez -o live.json; then ok=1; break; fi
             sleep 2
           done
           test "$ok" = "1"
-          grep -q '"ok":true' health.json
+          grep -q '"ok":true' live.json
+          curl -fsS http://127.0.0.1:4175/readyz | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:4175/api/health | grep -q '"ok":true'
           curl -fsS http://127.0.0.1:4175/api/specs | grep -q '^\['
+          curl -sS -D headers.txt -o /dev/null http://127.0.0.1:4175/api/specs
+          grep -qi '^cache-control: no-store' headers.txt
+          grep -qi '^x-content-type-options: nosniff' headers.txt
+          if grep -qi '^x-powered-by' headers.txt; then exit 1; fi
+      - name: Check the image health check and a clean stop
+        run: |
+          status=starting
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' specship)
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
+          done
+          echo "health: $status"
+          test "$status" = "healthy"
+          test "$(docker exec specship id -u)" != "0"
+          docker stop --time 15 specship
+          test "$(docker inspect --format '{{.State.ExitCode}}' specship)" = "0"
+          docker logs specship 2>&1 | grep -q '"event":"shutdown.completed"'
       - name: Container logs
         if: always()
         run: docker logs specship || true
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: specship
+          POSTGRES_PASSWORD: specship
+          POSTGRES_USER: specship
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U specship -d specship"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://specship:specship@127.0.0.1:5432/specship
+      PORT: 4175
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the API
+        run: npx tsc -p tsconfig.server.json
+
+      - name: Check the API against Postgres
+        run: |
+          wait_ready() {
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:4175/readyz > /dev/null; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          node dist-server/server/index.js > api.log 2>&1 &
+          api=$!
+          wait_ready
+          curl -fsS http://127.0.0.1:4175/api/specs | grep -q '"id":"spec-release-checklist"'
+          etag=$(curl -fsS -D - -o /dev/null http://127.0.0.1:4175/api/specs/spec-release-checklist | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')
+          test -n "$etag"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -H "If-Match: $etag" -d '{"status":"Review"}' http://127.0.0.1:4175/api/specs/spec-release-checklist/status)
+          test "$code" = "200"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -H "If-Match: $etag" -d '{"status":"Shipped"}' http://127.0.0.1:4175/api/specs/spec-release-checklist/status)
+          test "$code" = "412"
+          kill -TERM "$api"
+          wait "$api" || true
+          grep -q '"event":"shutdown.completed"' api.log
+          # A second start finds the schema already at the current version and keeps the data.
+          node dist-server/server/index.js >> api.log 2>&1 &
+          api=$!
+          wait_ready
+          curl -fsS http://127.0.0.1:4175/api/specs/spec-release-checklist | grep -q '"status":"Review"'
+          test "$(psql "$DATABASE_URL" -tAc 'select version from specship_schema')" = "1"
+          kill -TERM "$api"
+          wait "$api" || true
+      - name: API logs
+        if: always()
+        run: cat api.log || true
