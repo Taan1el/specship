@@ -8,6 +8,8 @@ export type ApiErrorIssue = {
 export type ApiErrorBody = {
   code: string
   error: string
+  /** Problem responses (application/problem+json) also say what to do next. */
+  detail?: string
   issues?: ApiErrorIssue[]
 }
 
@@ -22,7 +24,8 @@ export class ApiError extends Error {
   issues?: ApiErrorIssue[]
 
   constructor(body: ApiErrorBody) {
-    super(body.error)
+    // The detail says how to recover (for example how long to wait after a 429), so it is shown when present.
+    super(typeof body.detail === 'string' && body.detail !== '' ? body.detail : body.error)
     this.name = 'ApiError'
     this.code = body.code
     this.issues = body.issues

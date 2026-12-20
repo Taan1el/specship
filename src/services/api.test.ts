@@ -83,4 +83,26 @@ describe('live api client', () => {
 
     await expect(listSpecs()).rejects.toBeInstanceOf(TypeError)
   })
+
+  it('reads a problem+json error body and shows its detail', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          type: 'urn:specship:problem:rate-limited',
+          title: 'Too Many Requests',
+          status: 429,
+          detail: 'Too many changes from this address (limit 60 a minute). Wait 12 seconds, then try again.',
+          code: 'RATE_LIMITED',
+          error: 'Too many requests',
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    )
+
+    const error = await updateSpecStatus('spec-1', 'Review').catch((reason: unknown) => reason)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).code).toBe('RATE_LIMITED')
+    expect((error as ApiError).message).toBe('Too many changes from this address (limit 60 a minute). Wait 12 seconds, then try again.')
+  })
 })
